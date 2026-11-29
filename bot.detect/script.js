@@ -1,10 +1,7 @@
 // ========== CONFIGURATION ==========
 const WORKER_URL = 'https://trackerworkerv2.lugangxyz.workers.dev/verify';
 const IP_CHECK_URL = 'https://trackerworkerv2.lugangxyz.workers.dev/check-ip';
-const se_REDIRECT_URL = 'https://colossaldragon.com/?a=102032&c=121832&s1=G20&s2=G20';
-const no_REDIRECT_URL = 'https://colossaldragon.com/?a=102032&c=123729&s1=G20&s2=G20';
-const ch_REDIRECT_URL = 'https://colossaldragon.com/?a=102032&c=120583&s1=G20&s2=G20';
-const de_REDIRECT_URL = 'https://colossaldragon.com/?a=102032&c=146265&s1=G20&s2=G20';
+
 //const DEFAULT_REDIRECT_URL = 'https://glhpmr9.ladysearchs.com/xv7hcug';
 const DEFAULT_REDIRECT_URL = 'https://d2027.valentineromance.mom/?s1=lgx1';
 
@@ -451,7 +448,7 @@ async function checkFingerprintIsBot() {
 // ========== UI FUNCTIONS ==========
 
 // Show a simple confirmation screen for unsubscribe links (camp code FF).
-// No redirect. (Cloudflare submission is handled by the caller.)
+// No redirect. (Cloudflare submission already happened on click.)
 function showUnsubscribeScreen() {
     const app = document.getElementById('app');
     if (!app) return;
@@ -468,8 +465,11 @@ function showUnsubscribeScreen() {
     `;
 }
 
-// Create and show verification button
-function createVerificationButton() {
+// Create and show verification button.
+// isUnsub = true  -> button label "Unsub", click submits to CF then shows
+//                    the unsubscribe confirmation screen (NO redirect).
+// isUnsub = false -> normal 18+ button, click submits to CF then redirects.
+function createVerificationButton(isUnsub = false) {
     const app = document.getElementById('app');
     if (!app) return;
 
@@ -477,10 +477,6 @@ function createVerificationButton() {
     const t = getTranslations();
 
     const campCodeData = parseFragmentData(fragmentData);
-    if (isUnsubscribeLink(campCodeData)) {
-        showUnsubscribeScreen();
-        return;
-    }
     applyCampCodeStyling(campCodeData);
 
     const cardHtml = `
@@ -590,6 +586,8 @@ function createVerificationButton() {
         }
     `;
 
+    const buttonLabel = isUnsub ? 'Unsub' : t.buttonText;
+
     const button = document.createElement('div');
     button.className = 'cf-button';
     button.innerHTML = `
@@ -597,7 +595,7 @@ function createVerificationButton() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
         </span>
         <div class="cf-checkbox"></div>
-        <span class="cf-text">${t.buttonText}</span>
+        <span class="cf-text">${buttonLabel}</span>
     `;
 
     shadowRoot.appendChild(style);
@@ -625,6 +623,16 @@ function createVerificationButton() {
         button.style.transform = 'none';
 
         const userData = getFragmentData();
+
+        if (isUnsub) {
+            // Unsub: submit to CF (same payload as normal), then show confirmation.
+            // NEVER redirect.
+            await submitToCloudflare(userData);
+            showUnsubscribeScreen();
+            return;
+        }
+
+        // Normal: submit + redirect
         await sendToCloudflareAndRedirect(userData);
     });
 }
@@ -672,12 +680,11 @@ async function initApp() {
     console.log(`[App] IP blocked: ${ipBlocked}, Country: ${userCountry}, isBot: ${isBot}, isUS: ${isUS}`);
 
     // ========== UNSUBSCRIBE PATH ==========
-    // Submit to Cloudflare like the normal flow, but NEVER redirect.
-    // Show the unsubscribe confirmation screen instead.
+    // Always show the "Unsub" button. On click: submit to CF (same payload as
+    // normal) then show the unsubscribe confirmation screen. No redirect.
     if (isUnsub) {
-        console.log('[App] Unsub - submitting to CF, showing unsub screen (no redirect)');
-        await submitToCloudflare(fragmentData, { event: 'unsubscribe' });
-        showUnsubscribeScreen();
+        console.log('[App] Unsub - showing "Unsub" button (no auto-submit, no redirect)');
+        createVerificationButton(true);
         return;
     }
 
@@ -689,7 +696,7 @@ async function initApp() {
 
     if (isUS || ipBlocked || isBot) {
         console.log('[App] IP blocked or bot detected - showing button');
-        createVerificationButton();
+        createVerificationButton(false);
         return;
     }
 
