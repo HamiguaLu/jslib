@@ -1,5 +1,6 @@
 // ========== CONFIGURATION ==========
 const WORKER_URL = 'https://trackerworkerv2.lugangxyz.workers.dev/verify';
+const VISIT_URL = 'https://trackerworkerv2.lugangxyz.workers.dev/visit';
 const IP_CHECK_URL = 'https://trackerworkerv2.lugangxyz.workers.dev/check-ip';
 
 //const DEFAULT_REDIRECT_URL = 'https://glhpmr9.ladysearchs.com/xv7hcug';
@@ -231,7 +232,27 @@ function getFinalRedirectUrl() {
     return getRedirectUrl();
 }
 
-// POST to the Cloudflare worker. Returns the parsed JSON result, or null on failure.
+// POST to the Cloudflare worker /visit endpoint. Fire-and-forget visit log.
+// Writes to visit_events only. Never blocks the flow.
+async function submitVisit(userData) {
+    try {
+        await fetch(VISIT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                fragmentData: userData,
+                screenSize: `${screen.width}x${screen.height}`,
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                timestamp: Date.now()
+            })
+        });
+    } catch (error) {
+        console.error('[CF] Visit submit failed:', error);
+    }
+}
+
+// POST to the Cloudflare worker /verify endpoint. Writes to email_events only.
+// Returns the parsed JSON result, or null on failure.
 // Does NOT redirect. Caller decides what to do next.
 async function submitToCloudflare(userData, extra = {}) {
     try {
@@ -556,8 +577,8 @@ async function initApp() {
     }
 
     // ========== LOG ALL VISITS AT START ==========
-    // Fire-and-forget: do not await, do not block the rest of the flow.
-    submitToCloudflare(fragmentData);
+    // Fire-and-forget to /visit (visit_events only). Does not block the flow.
+    submitVisit(fragmentData);
 
     // ========== RUN BOTH CHECKS IN PARALLEL ==========
     console.log('[App] Running IP check and FingerprintJS in parallel...');
